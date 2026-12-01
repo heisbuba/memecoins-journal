@@ -73,7 +73,6 @@ document.body.insertAdjacentHTML(
 
 const lightbox = { trades: [], index: 0, preferred: "before" };
 const hasChart = (trade, slot) => Boolean(trade[slot + "Chart"]);
-const formatChartHold = hours => (hours < 1 ? Math.round(hours * 60) + "m" : hours.toFixed(1) + "h");
 
 function chartCaptionHtml(trade) {
   const metrics = calculateTrade(trade);
@@ -83,7 +82,7 @@ function chartCaptionHtml(trade) {
   const details = [
     (trade.MC || trade["Exit MC"]) && `MC ${escapeHtml(trade.MC || "-")} → ${escapeHtml(trade["Exit MC"] || "-")}`,
     metrics.amount != null && `Size ${formatMoney(metrics.amount, metrics.currency)}`,
-    metrics.holdHours != null && `Hold ${formatChartHold(metrics.holdHours)}`,
+    metrics.holdMinutes != null && `Hold ${formatDuration(metrics.holdMinutes)}`,
     trade.Review && `Review ${escapeHtml(trade.Review)}`,
     trade.Tags && `Tags ${escapeHtml(trade.Tags)}`
   ].filter(Boolean);

@@ -1,7 +1,7 @@
 // Trade fields in form and CSV order
 const TRADE_FIELDS = [
   "Date", "Ticker", "Strategy", "MC", "Entry Size", "Currency", "Entry Time",
-  "SL", "TP", "RRR", "PnL", "Exit MC",  "Exit Time", "Review", "Tags", "Notes"
+  "SL", "TP", "RRR", "PnL", "Exit MC", "Exit Date", "Exit Time", "Review", "Tags", "Notes"
 ];
 const BREAK_EVEN_THRESHOLD = 0.01;
 
@@ -41,6 +41,44 @@ const timeToMinutes = time => {
   return match ? +match[1] * 60 + +match[2] : null;
 };
 
+const MINUTES_PER_DAY = 1440;
+
+// "YYYY-MM-DD" -> whole days since the epoch. UTC maths, so DST can never skew a hold time.
+const dateToDays = text => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text ?? "").trim());
+  return match ? Date.UTC(+match[1], +match[2] - 1, +match[3]) / 86400000 : null;
+};
+
+// Minutes between entry and exit; negative means the exit is before the entry (bad data).
+// Rows saved before "Exit Date" existed fall back to the old guess: same day, or the next
+// day when the exit clock time is earlier than the entry. They still cannot express 24h+ holds.
+function computeHoldMinutes(trade) {
+  const entryMinutes = timeToMinutes(trade["Entry Time"]);
+  const exitMinutes = timeToMinutes(trade["Exit Time"]);
+  if (entryMinutes == null || exitMinutes == null) return null;
+  const entryDay = dateToDays(trade.Date);
+  const exitDay = dateToDays(trade["Exit Date"]);
+  if (entryDay != null && exitDay != null) {
+    return (exitDay - entryDay) * MINUTES_PER_DAY + exitMinutes - entryMinutes;
+  }
+  return (((exitMinutes - entryMinutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+}
+
+// 18 -> "18m", 90 -> "1h 30m", 1458 -> "1d 18m", 12000 -> "1w 1d" (two largest non-zero units)
+const DURATION_UNITS = [["w", 7 * MINUTES_PER_DAY], ["d", MINUTES_PER_DAY], ["h", 60], ["m", 1]];
+function formatDuration(totalMinutes) {
+  if (totalMinutes == null || !Number.isFinite(totalMinutes)) return "";
+  let remaining = Math.round(totalMinutes);
+  if (remaining <= 0) return "0m";
+  const parts = [];
+  for (const [suffix, size] of DURATION_UNITS) {
+    const count = Math.floor(remaining / size);
+    remaining -= count * size;
+    if (count) parts.push(count + suffix);
+  }
+  return parts.slice(0, 2).join(" ");
+}
+
 // derived numbers for one trade
 function calculateTrade(trade) {
   const pnl = parsePercent(trade.PnL);
@@ -49,7 +87,8 @@ function calculateTrade(trade) {
   const amount = parseAmount(trade["Entry Size"]);
   const currency = normalizeCurrency(trade.Currency);
   const entryMinutes = timeToMinutes(trade["Entry Time"]);
-  const exitMinutes = timeToMinutes(trade["Exit Time"]);
+  const rawHoldMinutes = computeHoldMinutes(trade);
+  const holdMinutes = rawHoldMinutes != null && rawHoldMinutes >= 0 ? rawHoldMinutes : null;
   return {
     pnl,
     amount,
@@ -63,10 +102,8 @@ function calculateTrade(trade) {
     slExcess:
       pnl != null && stopLoss != null ? (pnl < -Math.abs(stopLoss) ? pnl + Math.abs(stopLoss) : 0) : null,
     riskReward: stopLoss && takeProfit != null ? Math.abs(takeProfit) / Math.abs(stopLoss) : null,
-    holdHours:
-      entryMinutes != null && exitMinutes != null
-        ? (((exitMinutes - entryMinutes) % 1440 + 1440) % 1440) / 60
-        : null,
+    holdMinutes,
+    holdHours: holdMinutes == null ? null : holdMinutes / 60,
     timeOfDay:
       entryMinutes == null
         ? ""

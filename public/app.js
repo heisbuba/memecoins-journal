@@ -15,6 +15,7 @@ const FORM_FIELD_IDS = {
   RRR: "trade-risk-reward",
   PnL: "trade-pnl",
   "Exit MC": "trade-exit-mc",
+  "Exit Date": "trade-exit-date",
   "Exit Time": "trade-exit-time",
   Review: "trade-review",
   Tags: "trade-tags",
@@ -142,8 +143,8 @@ function renderJournal() {
     ["Profit factor", grossLoss ? (grossWin / grossLoss).toFixed(2) : "-"],
     ["Avg R / trade", formatAverage(closedMetrics.filter(metrics => metrics.rMultiple != null).map(metrics => metrics.rMultiple), value => value.toFixed(2) + "R")],
     ["Break-even win rate", avgRiskReward ? formatPercent(1 / (1 + avgRiskReward)) : "-"],
-    ["Avg hold winners", formatAverage(winners.filter(metrics => metrics.holdHours != null).map(metrics => metrics.holdHours), value => value.toFixed(1) + "h")],
-    ["Avg hold losers", formatAverage(losers.filter(metrics => metrics.holdHours != null).map(metrics => metrics.holdHours), value => value.toFixed(1) + "h")]
+    ["Avg hold winners", formatAverage(winners.filter(metrics => metrics.holdMinutes != null).map(metrics => metrics.holdMinutes), formatDuration)],
+    ["Avg hold losers", formatAverage(losers.filter(metrics => metrics.holdMinutes != null).map(metrics => metrics.holdMinutes), formatDuration)]
   ];
 
   summarizeByCurrency(closedMetrics).forEach(row => {
@@ -188,7 +189,7 @@ function renderJournal() {
       case "SL-excess":
         return `<td class="${signClass(metrics.slExcess)}">${metrics.slExcess ? formatPercent(metrics.slExcess) : ""}</td>`;
       case "Hold":
-        return `<td>${metrics.holdHours == null ? "" : metrics.holdHours.toFixed(1) + "h"}</td>`;
+        return `<td>${formatDuration(metrics.holdMinutes)}</td>`;
       case "Time of day":
         return `<td>${metrics.timeOfDay}</td>`;
       default:
@@ -266,7 +267,7 @@ let editingTradeId = null;
 
 function endEdit() {
   editingTradeId = null;
-  ["Ticker", "MC", "Entry Size", "Entry Time", "SL", "TP", "RRR", "PnL", "Exit Time", "Exit MC", "Tags", "Notes"].forEach(
+  ["Ticker", "MC", "Entry Size", "Entry Time", "SL", "TP", "RRR", "PnL", "Exit Date", "Exit Time", "Exit MC", "Tags", "Notes"].forEach(
     field => (fieldInput(field).value = "")
   );
   fieldInput("Date").valueAsDate = new Date();
@@ -299,6 +300,17 @@ byId("cancel-edit-button").onclick = () => {
   setStatus("");
 };
 
+// Exit Date defaults to the entry date, or the next day when the exit clock time is earlier
+fieldInput("Exit Time").oninput = () => {
+  const exitDate = fieldInput("Exit Date");
+  const entryDay = dateToDays(fieldInput("Date").value);
+  const entryMinutes = timeToMinutes(fieldInput("Entry Time").value);
+  const exitMinutes = timeToMinutes(fieldInput("Exit Time").value);
+  if (exitDate.value || entryDay == null || exitMinutes == null) return;
+  const nextDay = entryMinutes != null && exitMinutes < entryMinutes ? 1 : 0;
+  exitDate.value = new Date((entryDay + nextDay) * 86400000).toISOString().slice(0, 10);
+};
+
 byId("save-trade-button").onclick = async () => {
   const trade = {};
   TRADE_FIELDS.forEach(field => {
@@ -307,6 +319,8 @@ byId("save-trade-button").onclick = async () => {
   });
   trade.Ticker = trade.Ticker && !trade.Ticker.startsWith("$") ? "$" + trade.Ticker : trade.Ticker;
   if (!trade.Date || !trade.Ticker) return setStatus("Date and Ticker are required");
+  const holdMinutes = computeHoldMinutes(trade);
+  if (holdMinutes != null && holdMinutes < 0) return setStatus("Exit is before entry. Check Exit Date and Exit Time");
   finalizeTrade(trade);
   try {
     const editedId = editingTradeId;

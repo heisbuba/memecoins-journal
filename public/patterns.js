@@ -16,7 +16,7 @@ const WHEN_SLICE_HEADERS = { timeOfDay: "Time of day", weekdays: "Weekday", hour
 
 const escapeAttribute = text => escapeHtml(text).replace(/"/g, "&quot;");
 const formatPercentOrDash = value => (value == null ? "-" : formatPercent(value));
-const formatHours = hours => (hours == null ? "-" : hours < 1 ? Math.round(hours * 60) + "m" : hours.toFixed(1) + "h");
+const formatHold = hours => (hours == null ? "-" : formatDuration(hours * 60));
 const pnlHtml = value => (value == null ? "-" : `<span class="${signClass(value)}">${formatPercent(value)}</span>`);
 
 function showMessage(html) {
@@ -143,7 +143,7 @@ function riskNoteHtml(risk) {
     ? `<strong>Stops broken:</strong> ${risk.stopBreaks} of ${risk.losersWithStop} losing trades (${formatPercentOrDash(risk.stopBreakRate)}), ` +
       `${pnlHtml(risk.totalSlExcess)} beyond the stop in total.`
     : "No losing trades with a stop-loss in this view.";
-  return `${stops} <strong>Median hold:</strong> winners ${formatHours(risk.holdWinners)}, losers ${formatHours(risk.holdLosers)}.`;
+  return `${stops} <strong>Median hold:</strong> winners ${formatHold(risk.holdWinners)}, losers ${formatHold(risk.holdLosers)}.`;
 }
 
 function overviewHtml(summary) {

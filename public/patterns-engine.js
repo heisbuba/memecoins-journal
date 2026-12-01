@@ -25,7 +25,9 @@ const HOLD_BUCKETS = [
   { label: "15m-1h", max: 1 },
   { label: "1-4h", max: 4 },
   { label: "4-12h", max: 12 },
-  { label: "12h+", max: Infinity }
+  { label: "12h-1d", max: 24 },
+  { label: "1-3d", max: 72 },
+  { label: "3d+", max: Infinity }
 ];
 const STOP_LOSS_BUCKETS = [
   { label: "<10%", max: 0.1 },
