@@ -11,6 +11,7 @@ const FIELD_TO_COLUMN = {
   TP: "tp",
   RRR: "rrr",
   PnL: "pnl",
+  "Exit Date": "exit_date",
   "Exit Time": "exit_time",
   "Exit MC": "exit_mc",
   Review: "review",
