@@ -1,18 +1,16 @@
 // Cloudflare Pages Function: /api/trades
 const FIELD_TO_COLUMN = {
-  Date: "date",
+  Entry: "entry_at",
   Ticker: "ticker",
   Strategy: "strategy",
   MC: "mc",
   "Entry Size": "entry_size",
   Currency: "currency",
-  "Entry Time": "entry_time",
   SL: "sl",
   TP: "tp",
   RRR: "rrr",
   PnL: "pnl",
-  "Exit Date": "exit_date",
-  "Exit Time": "exit_time",
+  Exit: "exit_at",
   "Exit MC": "exit_mc",
   Review: "review",
   Tags: "tags",
@@ -20,6 +18,9 @@ const FIELD_TO_COLUMN = {
 };
 
 const CURRENCIES = ["USD", "NGN"];
+// Entry and Exit: local wall-clock "YYYY-MM-DDTHH:MM" (datetime-local value)
+const DATETIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const isDateTime = value => DATETIME_PATTERN.test(String(value ?? ""));
 
 function toDbValue(field, value) {
   if (field === "Entry Size") {
@@ -30,6 +31,7 @@ function toDbValue(field, value) {
     const code = String(value ?? "").trim().toUpperCase();
     return CURRENCIES.includes(code) ? code : "USD";
   }
+  if (field === "Entry" || field === "Exit") return isDateTime(value) ? String(value) : "";
   return String(value ?? "").slice(0, 20000);
 }
 
@@ -49,7 +51,7 @@ const guarded = handler => async context => {
 };
 
 export const onRequestGet = guarded(async ({ env }) => {
-  const { results } = await env.DB.prepare("SELECT * FROM trades ORDER BY date, id").all();
+  const { results } = await env.DB.prepare("SELECT * FROM trades ORDER BY entry_at, id").all();
   return jsonResponse(
     results.map(row => {
       const trade = { id: row.id };
@@ -68,7 +70,7 @@ export const onRequestPost = guarded(async ({ env, request }) => {
   } catch {
     return jsonResponse({ error: "bad json" }, 400);
   }
-  const validTrades = (requestBody.trades || []).slice(0, 2000).filter(trade => trade && trade.Date && trade.Ticker);
+  const validTrades = (requestBody.trades || []).slice(0, 2000).filter(trade => trade && isDateTime(trade.Entry) && trade.Ticker);
   const columns = Object.values(FIELD_TO_COLUMN);
   const insertStatement = env.DB.prepare(
     `INSERT INTO trades (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`
@@ -102,7 +104,9 @@ export const onRequestPut = guarded(async ({ env, request }) => {
     return jsonResponse({ error: "bad json" }, 400);
   }
   const trade = requestBody.trade;
-  if (!id || !trade || !trade.Date || !trade.Ticker) return jsonResponse({ error: "id and trade required" }, 400);
+  if (!id || !trade || !isDateTime(trade.Entry) || !trade.Ticker) {
+    return jsonResponse({ error: "id, ticker and a valid entry date/time required" }, 400);
+  }
   const fields = Object.keys(FIELD_TO_COLUMN);
   await env.DB.prepare(
     `UPDATE trades SET ${fields.map(field => FIELD_TO_COLUMN[field] + "=?").join(",")} WHERE id=?`
