@@ -1,5 +1,5 @@
 // Pattern analysis engine: pure functions, no DOM.
-// Needs calc.js loaded first (calculateTrade, parseMarketCap, timeToMinutes, sum, average).
+// Needs calc.js loaded first (calculateTrade, parseMarketCap, entryDateOf, sum, average).
 
 const DEFAULT_MIN_SAMPLE = 5;
 const UNKNOWN_LABEL = "Unknown";
@@ -106,7 +106,7 @@ function enrichTrades(trades) {
   trades.forEach((trade, index) => {
     const metrics = calculateTrade(trade);
     if (metrics.pnl == null) return;
-    const entryMinutes = timeToMinutes(trade["Entry Time"]);
+    const entryMinutes = metrics.entryMinutes;
     const entryMarketCap = finiteOrNull(parseMarketCap(trade.MC));
     const exitMarketCap = finiteOrNull(parseMarketCap(trade["Exit MC"]));
     entries.push({
@@ -119,7 +119,7 @@ function enrichTrades(trades) {
       entryMarketCap,
       exitMarketCap,
       marketCapMultiple: entryMarketCap > 0 && exitMarketCap != null ? exitMarketCap / entryMarketCap : null,
-      weekday: weekdayOf(trade.Date),
+      weekday: weekdayOf(entryDateOf(trade)),
       hour: entryMinutes == null ? UNKNOWN_LABEL : String(Math.floor(entryMinutes / 60)).padStart(2, "0") + ":00",
       timeOfDay: metrics.timeOfDay || UNKNOWN_LABEL,
       marketCapBucket: pickBucket(MARKET_CAP_BUCKETS, entryMarketCap),
@@ -133,7 +133,7 @@ function enrichTrades(trades) {
 function filterEntries(entries, filters = {}) {
   const { range = null, strategy = "", review = "", minMarketCap = null, maxMarketCap = null } = filters;
   return entries.filter(entry => {
-    const date = entry.trade.Date;
+    const date = entryDateOf(entry.trade);
     if (range && !(date && date >= range[0] && date <= range[1])) return false;
     if (strategy && entry.strategy !== strategy) return false;
     if (review && entry.review !== review) return false;

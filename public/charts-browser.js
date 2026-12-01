@@ -29,7 +29,7 @@ const SHOW_FILTERS = {
   all: () => true
 };
 
-const byNewest = (a, b) => b.trade.Date.localeCompare(a.trade.Date) || b.trade.id - a.trade.id;
+const byNewest = (a, b) => (b.trade.Entry || "").localeCompare(a.trade.Entry || "") || b.trade.id - a.trade.id;
 const byPnl = direction => (a, b) => {
   const missingA = a.metrics.pnl == null;
   const missingB = b.metrics.pnl == null;
@@ -75,7 +75,8 @@ function readFilters() {
 function matches(entry, filters, range) {
   const { trade } = entry;
   if (!SHOW_FILTERS[filters.show](trade)) return false;
-  if (range && !(trade.Date && trade.Date >= range[0] && trade.Date <= range[1])) return false;
+  const date = entryDateOf(trade);
+  if (range && !(date && date >= range[0] && date <= range[1])) return false;
   if (filters.strategy && !sameText(trade.Strategy, filters.strategy)) return false;
   if (filters.result && entry.result !== filters.result) return false;
   if (filters.review && !sameText(trade.Review, filters.review)) return false;
@@ -96,7 +97,7 @@ function cardHtml({ trade, metrics }) {
   return (
     `<article class="chart-card" data-trade-id="${trade.id}">` +
     `<header class="chart-card-head"><div><strong>${escapeHtml(trade.Ticker)}</strong>` +
-    `<span>${escapeHtml(trade.Date)} · ${escapeHtml(trade.Strategy)}</span></div>${result}</header>` +
+    `<span>${escapeHtml(entryDateOf(trade))} · ${escapeHtml(trade.Strategy)}</span></div>${result}</header>` +
     `${chartSlotsHtml(trade)}</article>`
   );
 }

@@ -4,23 +4,22 @@ const setStatus = message => (byId("status-text").textContent = message);
 
 // id of the form input for each trade field
 const FORM_FIELD_IDS = {
-  Date: "trade-date",
+  Entry: "trade-entry",
   Ticker: "trade-ticker",
   Strategy: "trade-strategy",
   MC: "trade-entry-mc",
   "Entry Size": "trade-entry-size",
-  "Entry Time": "trade-entry-time",
   SL: "trade-stop-loss",
   TP: "trade-take-profit",
   RRR: "trade-risk-reward",
   PnL: "trade-pnl",
   "Exit MC": "trade-exit-mc",
+  Exit: "trade-exit",
   Review: "trade-review",
   Tags: "trade-tags",
   Notes: "trade-notes"
 };
 const fieldInput = field => byId(FORM_FIELD_IDS[field]);
-const exitInput = () => byId("trade-exit-datetime");
 
 const OFFLINE_MESSAGE = "You're offline. Trades need a connection.";
 
@@ -100,7 +99,7 @@ const expandedTradeIds = new Set();
 
 // sort value of each table column
 const SORT_VALUE_GETTERS = {
-  Date: entry => entry.trade.Date,
+  Date: entry => entry.trade.Entry,
   Ticker: entry => (entry.trade.Ticker || "").toLowerCase(),
   Strategy: entry => (entry.trade.Strategy || "").toLowerCase(),
   MC: entry => parseMarketCap(entry.trade.MC),
@@ -114,7 +113,7 @@ const SORT_VALUE_GETTERS = {
   Result: entry => entry.metrics.result,
   "SL-excess": entry => entry.metrics.slExcess,
   Hold: entry => entry.metrics.holdHours,
-  "Time of day": entry => timeToMinutes(entry.trade["Entry Time"]),
+  "Time of day": entry => entry.metrics.entryMinutes,
   Review: entry => entry.trade.Review || null,
   Tags: entry => (entry.trade.Tags || "").toLowerCase() || null
 };
@@ -123,7 +122,10 @@ function renderJournal() {
   const range = periodRange(selectedPeriod);
   const allEntries = trades.map((trade, index) => ({ trade, index, metrics: calculateTrade(trade) }));
   const periodEntries = range
-    ? allEntries.filter(entry => entry.trade.Date && entry.trade.Date >= range[0] && entry.trade.Date <= range[1])
+    ? allEntries.filter(entry => {
+        const date = entryDateOf(entry.trade);
+        return date && date >= range[0] && date <= range[1];
+      })
     : allEntries;
   const closedEntries = periodEntries.filter(entry => entry.metrics.pnl != null);
   const closedMetrics = closedEntries.map(entry => entry.metrics);
@@ -187,8 +189,10 @@ function renderJournal() {
         return `<td class="${metrics.result == "Win" ? "positive" : metrics.result == "Loss" ? "negative" : ""}">${metrics.result || ""}</td>`;
       case "SL-excess":
         return `<td class="${signClass(metrics.slExcess)}">${metrics.slExcess ? formatPercent(metrics.slExcess) : ""}</td>`;
+      case "Date":
+        return textCell(entryDateOf(trade));
       case "Hold":
-        return `<td>${formatDuration(metrics.holdMinutes)}</td>`;
+        return `<td title="${metrics.holdMinutes == null ? "" : formatDateTime(trade.Entry) + " → " + formatDateTime(trade.Exit)}">${formatDuration(metrics.holdMinutes)}</td>`;
       case "Time of day":
         return `<td>${metrics.timeOfDay}</td>`;
       default:
@@ -266,11 +270,10 @@ let editingTradeId = null;
 
 function endEdit() {
   editingTradeId = null;
-  ["Ticker", "MC", "Entry Size", "Entry Time", "SL", "TP", "RRR", "PnL", "Exit MC", "Tags", "Notes"].forEach(
+  ["Ticker", "MC", "Entry Size", "SL", "TP", "RRR", "PnL", "Exit MC", "Exit", "Tags", "Notes"].forEach(
     field => (fieldInput(field).value = "")
   );
-  exitInput().value = "";
-  fieldInput("Date").valueAsDate = new Date();
+  fieldInput("Entry").value = nowLocalInput();
   byId("save-trade-button").textContent = "Add trade";
   byId("cancel-edit-button").hidden = true;
 }
@@ -285,14 +288,13 @@ function startEdit(trade) {
         : (trade[field] || "");
     }
   });
-  exitInput().value = joinDateTimeLocal(trade["Exit Date"], trade["Exit Time"]);
   if (trade["Entry Size"] !== "") {
     fieldInput("Entry Size").value = CURRENCY_SYMBOLS[normalizeCurrency(trade.Currency)] + trade["Entry Size"];
   }
   fieldInput("SL").dispatchEvent(new Event("input"));
   byId("save-trade-button").textContent = "Save changes";
   byId("cancel-edit-button").hidden = false;
-  fieldInput("Date").scrollIntoView({ behavior: "smooth", block: "center" });
+  fieldInput("Entry").scrollIntoView({ behavior: "smooth", block: "center" });
   setStatus("Editing " + trade.Ticker);
 }
 
@@ -304,16 +306,14 @@ byId("cancel-edit-button").onclick = () => {
 // Opening an empty exit picker starts it at the entry date/time instead of today.
 // If it is left untouched, the suggestion is cleared again so open trades stay open.
 let exitSuggested = false;
-exitInput().onfocus = () => {
-  if (exitInput().value) return;
-  const entryDate = fieldInput("Date").value;
-  if (!entryDate) return;
-  exitInput().value = entryDate + "T" + (fieldInput("Entry Time").value || "00:00");
+fieldInput("Exit").onfocus = () => {
+  if (fieldInput("Exit").value || !fieldInput("Entry").value) return;
+  fieldInput("Exit").value = fieldInput("Entry").value;
   exitSuggested = true;
 };
-exitInput().onchange = () => (exitSuggested = false);
-exitInput().onblur = () => {
-  if (exitSuggested) exitInput().value = "";
+fieldInput("Exit").onchange = () => (exitSuggested = false);
+fieldInput("Exit").onblur = () => {
+  if (exitSuggested) fieldInput("Exit").value = "";
   exitSuggested = false;
 };
 
@@ -323,13 +323,10 @@ byId("save-trade-button").onclick = async () => {
     const input = fieldInput(field);
     trade[field] = input ? input.value.trim() : "";
   });
-  const exit = splitDateTimeLocal(exitInput().value);
-  trade["Exit Date"] = exit.date;
-  trade["Exit Time"] = exit.time;
   trade.Ticker = trade.Ticker && !trade.Ticker.startsWith("$") ? "$" + trade.Ticker : trade.Ticker;
-  if (!trade.Date || !trade.Ticker) return setStatus("Date and Ticker are required");
+  if (!trade.Entry || !trade.Ticker) return setStatus("Entry and Ticker are required");
   const holdMinutes = computeHoldMinutes(trade);
-  if (holdMinutes != null && holdMinutes < 0) return setStatus("Exit is before entry. Check Exit Date and Exit Time");
+  if (holdMinutes != null && holdMinutes < 0) return setStatus("Exit is before entry. Check the Entry and Exit date/time");
   finalizeTrade(trade);
   try {
     const editedId = editingTradeId;
@@ -435,6 +432,12 @@ function downloadFile(fileName, text, mimeType) {
 }
 
 const todayIsoDate = () => new Date().toISOString().slice(0, 10);
+// current local time as a datetime-local value, e.g. "2026-12-01T07:42"
+const nowLocalInput = () => {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().slice(0, 16);
+};
 
 byId("export-csv-button").onclick = () =>
   downloadFile(
@@ -527,7 +530,7 @@ periodSelect.onchange = event => {
 };
 
 byId("reload-button").onclick = loadTrades;
-fieldInput("Date").valueAsDate = new Date();
+fieldInput("Entry").value = nowLocalInput();
 loadTrades();
 
 window.addEventListener("online", () => {

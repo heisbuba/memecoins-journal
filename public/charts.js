@@ -87,7 +87,7 @@ function chartCaptionHtml(trade) {
     trade.Tags && `Tags ${escapeHtml(trade.Tags)}`
   ].filter(Boolean);
   return (
-    `<strong>${escapeHtml(trade.Ticker)}</strong> · ${escapeHtml(trade.Date)} · ${escapeHtml(trade.Strategy)} · ${result}` +
+    `<strong>${escapeHtml(trade.Ticker)}</strong> · ${escapeHtml(entryDateOf(trade))} · ${escapeHtml(trade.Strategy)} · ${result}` +
     `<div class="chart-lightbox-meta">${details.join(" · ")}</div>` +
     (trade.Notes ? `<div class="chart-lightbox-notes">${escapeHtml(trade.Notes)}</div>` : "")
   );

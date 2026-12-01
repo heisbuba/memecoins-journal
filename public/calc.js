@@ -1,7 +1,7 @@
 // Trade fields in form and CSV order
 const TRADE_FIELDS = [
-  "Date", "Ticker", "Strategy", "MC", "Entry Size", "Currency", "Entry Time",
-  "SL", "TP", "RRR", "PnL", "Exit MC", "Exit Date", "Exit Time", "Review", "Tags", "Notes"
+  "Entry", "Ticker", "Strategy", "MC", "Entry Size", "Currency",
+  "SL", "TP", "RRR", "PnL", "Exit MC", "Exit", "Review", "Tags", "Notes"
 ];
 const BREAK_EVEN_THRESHOLD = 0.01;
 
@@ -36,39 +36,30 @@ const formatMoney = (amount, currency) =>
   CURRENCY_SYMBOLS[normalizeCurrency(currency)] +
   Math.abs(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const timeToMinutes = time => {
-  const match = /^(\d+):(\d+)/.exec(time || "");
-  return match ? +match[1] * 60 + +match[2] : null;
-};
-
 const MINUTES_PER_DAY = 1440;
 
-// "YYYY-MM-DD" -> whole days since the epoch. UTC maths, so DST can never skew a hold time.
-const dateToDays = text => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text ?? "").trim());
-  return match ? Date.UTC(+match[1], +match[2] - 1, +match[3]) / 86400000 : null;
-};
-
-// The form uses one datetime-local box; storage keeps Exit Date + Exit Time separately.
-// "2026-12-01T06:58" <-> { date: "2026-12-01", time: "06:58" }
-function splitDateTimeLocal(value) {
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(value ?? "").trim());
-  return match ? { date: match[1], time: match[2] } : { date: "", time: "" };
-}
-function joinDateTimeLocal(date, time) {
-  const day = String(date ?? "").trim();
-  return day && timeToMinutes(time) != null ? day + "T" + String(time).slice(0, 5).padStart(5, "0") : "";
+// Entry and Exit are stored as one local wall-clock string, "YYYY-MM-DDTHH:MM" (what the
+// datetime-local inputs produce). Parsed with UTC maths so DST can never skew a hold time.
+function parseDateTime(text) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(text ?? "").trim());
+  if (!match) return null;
+  const [, year, month, day, hour, minute] = match.map(Number);
+  return {
+    date: match[1] + "-" + match[2] + "-" + match[3],
+    minutes: hour * 60 + minute,                                      // since midnight
+    epochMinutes: Date.UTC(year, month - 1, day, hour, minute) / 60000
+  };
 }
 
-// Minutes between entry and exit (both full date + time). Null while the trade is open or
-// any part is missing; negative means the exit is before the entry (bad data).
+const entryDateOf = trade => parseDateTime(trade.Entry)?.date ?? "";
+const formatDateTime = text => (parseDateTime(text) ? String(text).trim().slice(0, 16).replace("T", " ") : "");
+
+// Minutes between entry and exit. Null while the trade is open or a value is missing;
+// negative means the exit is before the entry (bad data).
 function computeHoldMinutes(trade) {
-  const entryMinutes = timeToMinutes(trade["Entry Time"]);
-  const exitMinutes = timeToMinutes(trade["Exit Time"]);
-  const entryDay = dateToDays(trade.Date);
-  const exitDay = dateToDays(trade["Exit Date"]);
-  if (entryMinutes == null || exitMinutes == null || entryDay == null || exitDay == null) return null;
-  return (exitDay - entryDay) * MINUTES_PER_DAY + exitMinutes - entryMinutes;
+  const entry = parseDateTime(trade.Entry);
+  const exit = parseDateTime(trade.Exit);
+  return entry && exit ? exit.epochMinutes - entry.epochMinutes : null;
 }
 
 // 18 -> "18m", 90 -> "1h 30m", 1458 -> "1d 18m", 12000 -> "1w 1d" (two largest non-zero units)
@@ -93,7 +84,7 @@ function calculateTrade(trade) {
   const takeProfit = parsePercent(trade.TP);
   const amount = parseAmount(trade["Entry Size"]);
   const currency = normalizeCurrency(trade.Currency);
-  const entryMinutes = timeToMinutes(trade["Entry Time"]);
+  const entryMinutes = parseDateTime(trade.Entry)?.minutes ?? null;
   const rawHoldMinutes = computeHoldMinutes(trade);
   const holdMinutes = rawHoldMinutes != null && rawHoldMinutes >= 0 ? rawHoldMinutes : null;
   return {
@@ -109,6 +100,7 @@ function calculateTrade(trade) {
     slExcess:
       pnl != null && stopLoss != null ? (pnl < -Math.abs(stopLoss) ? pnl + Math.abs(stopLoss) : 0) : null,
     riskReward: stopLoss && takeProfit != null ? Math.abs(takeProfit) / Math.abs(stopLoss) : null,
+    entryMinutes,
     holdMinutes,
     holdHours: holdMinutes == null ? null : holdMinutes / 60,
     timeOfDay:
