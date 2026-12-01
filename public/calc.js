@@ -49,19 +49,26 @@ const dateToDays = text => {
   return match ? Date.UTC(+match[1], +match[2] - 1, +match[3]) / 86400000 : null;
 };
 
-// Minutes between entry and exit; negative means the exit is before the entry (bad data).
-// Rows saved before "Exit Date" existed fall back to the old guess: same day, or the next
-// day when the exit clock time is earlier than the entry. They still cannot express 24h+ holds.
+// The form uses one datetime-local box; storage keeps Exit Date + Exit Time separately.
+// "2026-12-01T06:58" <-> { date: "2026-12-01", time: "06:58" }
+function splitDateTimeLocal(value) {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(value ?? "").trim());
+  return match ? { date: match[1], time: match[2] } : { date: "", time: "" };
+}
+function joinDateTimeLocal(date, time) {
+  const day = String(date ?? "").trim();
+  return day && timeToMinutes(time) != null ? day + "T" + String(time).slice(0, 5).padStart(5, "0") : "";
+}
+
+// Minutes between entry and exit (both full date + time). Null while the trade is open or
+// any part is missing; negative means the exit is before the entry (bad data).
 function computeHoldMinutes(trade) {
   const entryMinutes = timeToMinutes(trade["Entry Time"]);
   const exitMinutes = timeToMinutes(trade["Exit Time"]);
-  if (entryMinutes == null || exitMinutes == null) return null;
   const entryDay = dateToDays(trade.Date);
   const exitDay = dateToDays(trade["Exit Date"]);
-  if (entryDay != null && exitDay != null) {
-    return (exitDay - entryDay) * MINUTES_PER_DAY + exitMinutes - entryMinutes;
-  }
-  return (((exitMinutes - entryMinutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  if (entryMinutes == null || exitMinutes == null || entryDay == null || exitDay == null) return null;
+  return (exitDay - entryDay) * MINUTES_PER_DAY + exitMinutes - entryMinutes;
 }
 
 // 18 -> "18m", 90 -> "1h 30m", 1458 -> "1d 18m", 12000 -> "1w 1d" (two largest non-zero units)

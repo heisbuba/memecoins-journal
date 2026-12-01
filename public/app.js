@@ -15,13 +15,12 @@ const FORM_FIELD_IDS = {
   RRR: "trade-risk-reward",
   PnL: "trade-pnl",
   "Exit MC": "trade-exit-mc",
-  "Exit Date": "trade-exit-date",
-  "Exit Time": "trade-exit-time",
   Review: "trade-review",
   Tags: "trade-tags",
   Notes: "trade-notes"
 };
 const fieldInput = field => byId(FORM_FIELD_IDS[field]);
+const exitInput = () => byId("trade-exit-datetime");
 
 const OFFLINE_MESSAGE = "You're offline. Trades need a connection.";
 
@@ -267,9 +266,10 @@ let editingTradeId = null;
 
 function endEdit() {
   editingTradeId = null;
-  ["Ticker", "MC", "Entry Size", "Entry Time", "SL", "TP", "RRR", "PnL", "Exit Date", "Exit Time", "Exit MC", "Tags", "Notes"].forEach(
+  ["Ticker", "MC", "Entry Size", "Entry Time", "SL", "TP", "RRR", "PnL", "Exit MC", "Tags", "Notes"].forEach(
     field => (fieldInput(field).value = "")
   );
+  exitInput().value = "";
   fieldInput("Date").valueAsDate = new Date();
   byId("save-trade-button").textContent = "Add trade";
   byId("cancel-edit-button").hidden = true;
@@ -285,6 +285,7 @@ function startEdit(trade) {
         : (trade[field] || "");
     }
   });
+  exitInput().value = joinDateTimeLocal(trade["Exit Date"], trade["Exit Time"]);
   if (trade["Entry Size"] !== "") {
     fieldInput("Entry Size").value = CURRENCY_SYMBOLS[normalizeCurrency(trade.Currency)] + trade["Entry Size"];
   }
@@ -300,15 +301,20 @@ byId("cancel-edit-button").onclick = () => {
   setStatus("");
 };
 
-// Exit Date defaults to the entry date, or the next day when the exit clock time is earlier
-fieldInput("Exit Time").oninput = () => {
-  const exitDate = fieldInput("Exit Date");
-  const entryDay = dateToDays(fieldInput("Date").value);
-  const entryMinutes = timeToMinutes(fieldInput("Entry Time").value);
-  const exitMinutes = timeToMinutes(fieldInput("Exit Time").value);
-  if (exitDate.value || entryDay == null || exitMinutes == null) return;
-  const nextDay = entryMinutes != null && exitMinutes < entryMinutes ? 1 : 0;
-  exitDate.value = new Date((entryDay + nextDay) * 86400000).toISOString().slice(0, 10);
+// Opening an empty exit picker starts it at the entry date/time instead of today.
+// If it is left untouched, the suggestion is cleared again so open trades stay open.
+let exitSuggested = false;
+exitInput().onfocus = () => {
+  if (exitInput().value) return;
+  const entryDate = fieldInput("Date").value;
+  if (!entryDate) return;
+  exitInput().value = entryDate + "T" + (fieldInput("Entry Time").value || "00:00");
+  exitSuggested = true;
+};
+exitInput().onchange = () => (exitSuggested = false);
+exitInput().onblur = () => {
+  if (exitSuggested) exitInput().value = "";
+  exitSuggested = false;
 };
 
 byId("save-trade-button").onclick = async () => {
@@ -317,6 +323,9 @@ byId("save-trade-button").onclick = async () => {
     const input = fieldInput(field);
     trade[field] = input ? input.value.trim() : "";
   });
+  const exit = splitDateTimeLocal(exitInput().value);
+  trade["Exit Date"] = exit.date;
+  trade["Exit Time"] = exit.time;
   trade.Ticker = trade.Ticker && !trade.Ticker.startsWith("$") ? "$" + trade.Ticker : trade.Ticker;
   if (!trade.Date || !trade.Ticker) return setStatus("Date and Ticker are required");
   const holdMinutes = computeHoldMinutes(trade);
